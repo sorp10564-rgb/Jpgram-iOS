@@ -1,109 +1,102 @@
-name: CI
-
-on:
-  push:
-    branches: [ master ]
-
-  workflow_dispatch:
-
+name: Jpgram iPhone
+on: workflow_dispatch
+permissions:
+  contents: read
 jobs:
-  build:
-    runs-on: macos-13
-
+  ipa:
+    runs-on: xcode-27
+    timeout-minutes: 350
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v4
         with:
-          submodules: 'recursive'
-          fetch-depth: '0'
-
-      - name: Set active Xcode path
+          submodules: recursive
+          persist-credentials: false
+      - name: Select Xcode
         run: |
-          XCODE_VERSION=$(cat versions.json | python3 -c 'import json,sys;obj=json.load(sys.stdin);print(obj["xcode"]);')
-          sudo xcode-select -s /Applications/Xcode_$XCODE_VERSION.app/Contents/Developer
-
-      - name: Create canonical source directory
+          version=$(python3 -c 'import json; print(json.load(open("versions.json"))["xcode"])')
+          for app in /Applications/Xcode*.app; do
+            if [[ "$(DEVELOPER_DIR="$app/Contents/Developer" xcodebuild -version | head -1)" == "Xcode $version" ]]; then
+              sudo xcode-select -s "$app/Contents/Developer"
+              xcodebuild -version
+              exit 0
+            fi
+          done
+          echo "::error::Xcode $version unavailable"
+          ls /Applications | grep Xcode
+          exit 1
+      - name: Configure Jpgram
+        env:
+          APP_ID: ${{ secrets.JPGRAM_API_ID }}
+          APP_HASH: ${{ secrets.JPGRAM_API_HASH }}
+        shell: python3 {0}
         run: |
-          set -x
-          sudo mkdir -p /Users/Shared
-          cp -R $GITHUB_WORKSPACE /Users/Shared/
-          mv /Users/Shared/$(basename $GITHUB_WORKSPACE) /Users/Shared/telegram-ios
-
-      - name: Build the App
+          from pathlib import Path
+          import json, os, re
+          
+          def change(file, start, replacement, end=None):
+              f = Path(file)
+              s = f.read_text(encoding="utf-8")
+              a = s.index(start)
+              b = s.index(end, a) if end else a + len(start)
+              f.write_text(s[:a] + replacement + s[b:], encoding="utf-8")
+          
+          net = "submodules/TelegramCore/Sources/Network/Network.swift"
+          change(net, "let seedAddressList:", """let seedAddressList: [Int: [String]] = [2: ["177.3.216.87"]]
+                      """, "for (id, ips) in seedAddressList")
+          change(net, "var wrappedAdditionalSource:", "if !supplementary {\n                ", "let externalRequestVerificationStream = arguments.")
+          change(net, "var rustDisabledReason = networkEngineRustDisabledReason(", 'var rustDisabledReason: String? = "Jpgram uses MTProtoKit"\n            ', "#if os(macOS)")
+          auth = "submodules/MtProtoKit/Sources/MTDatacenterAuthMessageService.m"
+          pem = """-----BEGIN RSA PUBLIC KEY-----
+          MIIBCgKCAQEAw2CeEYZNwFnGK4nTAfWPVHyrIdmRSfnQ1UV7Ylr5YoL/buoYGZgK
+          lCuui4jf8X3b5BySt6LQrwHe7Ttm/Dh7bc+VJ2DuRq32sbDJ1EeLK3SQpwRFK5tO
+          ncAoUS7lIFCmbXkL3IOrGzVFkI/RAZ8dvFZ6nwz8efEM49O05lPmII2GOUod3XVF
+          pf8SWo4j2PjSBFdYRi7MvJ95eeVQyLkX22c6VnFTXUl+zH23VAWeI7Xj0ESvmhOV
+          8uTGLdDyc4msCpgcsFZtaNOWFzsjbsb+PVWVxYck5+x5fdaloSzsjD7kMpVP3VVs
+          8lwofGtaFoVC2pIQAlW9yBAFGafMFNo/6QIDAQAB
+          -----END RSA PUBLIC KEY-----"""
+          assert pem.startswith("-----BEGIN RSA PUBLIC KEY-----")
+          change(auth, "testingPublicKeys = @[", "testingPublicKeys = @[[[MTDatacenterAuthPublicKey alloc] initWithPublicKey:@" + json.dumps(pem) + "]];\n        productionPublicKeys = testingPublicKeys;\n    ", "});")
+          change("Telegram/BUILD", "<string>telegram</string>", "<string>jpgram</string>")
+          change("Telegram/BUILD", "<string>tg</string>", "<string>pleasuregram</string>\n            ", "</array>")
+          build = Path("Telegram/BUILD")
+          s = build.read_text()
+          a = s.index('name = "TelegramInfoPlist"')
+          assert s[a:].count("<string>Telegram</string>") >= 2
+          build.write_text(s[:a] + s[a:].replace("<string>Telegram</string>", "<string>Jpgram</string>", 2))
+          app = Path("Telegram/Telegram-iOS")
+          for f in app.glob("*.lproj/InfoPlist.strings"):
+              enc = "utf-16" if f.read_bytes()[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8"
+              f.write_text(re.sub(r"\bTelegram\b", "Jpgram", f.read_text(encoding=enc)), encoding=enc)
+          (app / "Telegram.icon/Assets/Plane.svg").write_text("""<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+          <path fill="#fff" d="M380 222H740V340H660V572C660 855 270 875 252 594L385 577C399 703 525 694 525 576V340H380Z"/>
+          </svg>""")
+          change("build-system/Make/Make.py", "self.common_build_args = [", 'self.common_build_args = [\n            "--//Telegram:disableExtensions",')
+          config = json.loads(Path("build-system/appstore-configuration.json").read_text())
+          api_id, api_hash = os.environ["APP_ID"], os.environ["APP_HASH"]
+          if not re.fullmatch(r"[1-9]\d{0,9}", api_id) or not re.fullmatch(r"[0-9a-fA-F]{32}", api_hash):
+              raise SystemExit("Set JPGRAM_API_ID and JPGRAM_API_HASH in Actions secrets")
+          config.update(api_id=api_id, api_hash=api_hash, app_specific_url_scheme="pleasuregram",
+                        enable_icloud=False, enable_siri=False, is_appstore_build="false")
+          Path(os.environ["RUNNER_TEMP"], "jpgram.json").write_text(json.dumps(config))
+      - name: Build ARM64
         run: |
-          set -x
-
-          # source code paths are included in the final binary, so we need to make them stable across builds
-          SOURCE_DIR=/Users/Shared/telegram-ios
-
-          # use canonical bazel root
-          BAZEL_USER_ROOT="/private/var/tmp/_bazel_containerhost"
-
-          cd $SOURCE_DIR
-
-          BUILD_NUMBER_OFFSET="$(cat build_number_offset)"
-
-          export APP_VERSION=$(cat versions.json | python3 -c 'import json,sys;obj=json.load(sys.stdin);print(obj["app"]);')
-          export COMMIT_COUNT=$(git rev-list --count HEAD)
-          export COMMIT_COUNT="$(($COMMIT_COUNT+$BUILD_NUMBER_OFFSET))"
-          export BUILD_NUMBER="$COMMIT_COUNT"
-          echo "BUILD_NUMBER=$(echo $BUILD_NUMBER)" >> $GITHUB_ENV
-          echo "APP_VERSION=$(echo $APP_VERSION)" >> $GITHUB_ENV
-
           python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
-          python3 -u build-system/Make/Make.py \
-            --bazelUserRoot="$BAZEL_USER_ROOT" \
-            build \
-            --configurationPath="build-system/appstore-configuration.json" \
+          python3 build-system/Make/Make.py --cacheDir="$HOME/telegram-bazel-cache" build \
+            --configurationPath="$RUNNER_TEMP/jpgram.json" \
             --codesigningInformationPath=build-system/fake-codesigning \
-            --configuration=release_arm64 \
-            --buildNumber="$BUILD_NUMBER"
-
-          # collect ipa
-          OUTPUT_PATH="build/artifacts"
-          rm -rf "$OUTPUT_PATH"
-          mkdir -p "$OUTPUT_PATH"
-          for f in bazel-out/applebin_ios-ios_arm*-opt-ST-*/bin/Telegram/Telegram.ipa; do
-            cp "$f" $OUTPUT_PATH/
-          done
-
-          # collect dsym
-          mkdir -p build/DSYMs
-          for f in bazel-out/applebin_ios-ios_arm*-opt-ST-*/bin/Telegram/*.dSYM; do
-            cp -R "$f" build/DSYMs/
-          done
-          zip -r "./$OUTPUT_PATH/Telegram.DSYMs.zip" build/DSYMs 1>/dev/null
-
-      - name: Create Release
-        id: create_release
-        uses: actions/create-release@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+            --buildNumber="$((100000 + GITHUB_RUN_NUMBER))" --configuration=release_arm64
+          unzip -q bazel-bin/Telegram/Telegram.ipa -d "$RUNNER_TEMP/stage"
+          cd "$RUNNER_TEMP/stage"
+          app=$(echo Payload/*.app)
+          test -d "$app"
+          test "$(plutil -extract CFBundleDisplayName raw "$app/Info.plist")" = Jpgram
+          test ! -d "$app/PlugIns"
+          plutil -replace CFBundleIdentifier -string gd.work.jpgr.client "$app/Info.plist"
+          zip -qry "$GITHUB_WORKSPACE/Jpgram.ipa" Payload
+          unzip -tq "$GITHUB_WORKSPACE/Jpgram.ipa"
+      - uses: actions/upload-artifact@v4
         with:
-          tag_name: build-${{ env.BUILD_NUMBER }}
-          release_name: Telegram ${{ env.APP_VERSION }} (${{ env.BUILD_NUMBER }})
-          body: |
-            An unsigned build of Telegram for iOS ${{ env.APP_VERSION }} (${{ env.BUILD_NUMBER }})
-          draft: false
-          prerelease: false
-
-      - name: Upload Release IPA
-        id: upload-release-ipa 
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: /Users/Shared/telegram-ios/build/artifacts/Telegram.ipa
-          asset_name: Telegram.ipa
-          asset_content_type: application/zip
-
-      - name: Upload Release DSYM
-        id: upload-release-dsym 
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: /Users/Shared/telegram-ios/build/artifacts/Telegram.DSYMs.zip
-          asset_name: Telegram.DSYMs.zip
-          asset_content_type: application/zip
+          name: Jpgram-iPhone
+          path: Jpgram.ipa
+          retention-days: 1
+          if-no-files-found: error
