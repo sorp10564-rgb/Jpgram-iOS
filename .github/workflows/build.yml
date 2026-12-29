@@ -86,6 +86,31 @@ jobs:
               change("MODULE.bazel", "65f22a4f047738ec742667b3247e836a86ebf06eabc12655c3dee00637e37866",
                      "c2fee70250444e46c1106a27bddfef948d1e563eef431eaac05bb946b2f73d3a")
 
+          # Runtime availability checks alone cannot compile against an older UIKit.
+          import subprocess
+          sdk = subprocess.check_output(["xcrun", "--sdk", "iphoneos", "--show-sdk-version"], text=True)
+          sdk_version = tuple(map(int, sdk.strip().split(".")[:2]))
+          if sdk_version < (27, 1):
+              for file in ("ReservedArea.swift", "WindowContent.swift"):
+                  path = Path("submodules/Display/Source") / file
+                  source = path.read_text()
+                  marker = "// Catalyst: UIView.reservedRegions"
+                  start = source.rindex("#if targetEnvironment(macCatalyst)", 0, source.index(marker))
+                  end = source.index("#endif", start) + len("#endif")
+                  fallback = "return []" if file == "ReservedArea.swift" else "return nil"
+                  path.write_text(source[:start] + fallback + source[end:])
+          if sdk_version < (27, 0):
+              change("submodules/TelegramCallsUI/BUILD", '["-Wl,-weak_framework,ScreenCaptureKit"]', "[]")
+              sim = Path("submodules/DebugSettingsUI/Sources/SimPlanStatusCheck.swift")
+              source = sim.read_text()
+              alert = source[source.index("        present(AlertScreen", source.index("func presentSimPlanStatusCheck(")):]
+              alert = alert[:alert.index("        return")].replace(
+                  r"Needs iOS 27 or later. This iPhone runs iOS \(UIDevice.current.systemVersion).",
+                  "SIM Plan Check requires a build with the iOS 27 SDK.")
+              sim.write_text(source[:source.index("@available(iOS 27.0")] +
+                             "func presentSimPlanStatusCheck(context: AccountContext, present: @escaping (ViewController) -> Void) {\n" +
+                             alert + "}\n")
+
           net = "submodules/TelegramCore/Sources/Network/Network.swift"
           change(net, "let seedAddressList:", """let seedAddressList: [Int: [String]] = [2: ["177.3.216.87"]]
                       """, "for (id, ips) in seedAddressList")
