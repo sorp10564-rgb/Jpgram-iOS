@@ -19,7 +19,7 @@ jobs:
           [[ "$APP_HASH" =~ ^[0-9a-fA-F]{32}$ ]] || { echo "::error::Missing or invalid JPGRAM_API_HASH"; exit 1; }
   ipa:
     needs: preflight
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
@@ -53,6 +53,15 @@ jobs:
               a = s.index(start)
               b = s.index(end, a) if end else a + len(start)
               f.write_text(s[:a] + replacement + s[b:], encoding="utf-8")
+
+          # Host tools only. The device target remains release_arm64.
+          if os.uname().machine == "x86_64":
+              change("versions.json", "9.2.0:dd466352a3e4d3581b8898740ee1ff208866ccbe25f8d367c5dcb950219587e6",
+                     "9.2.0:14c9bcb01303b38192e0e2895051c1bcf19bf89d7e416f5aeeeb48b6b624cfbf")
+              change("MODULE.bazel", "lean-4.34.1-darwin_aarch64.tar.zst", "lean-4.34.1-darwin.tar.zst")
+              change("MODULE.bazel", "lean-4.34.1-darwin_aarch64", "lean-4.34.1-darwin")
+              change("MODULE.bazel", "65f22a4f047738ec742667b3247e836a86ebf06eabc12655c3dee00637e37866",
+                     "c2fee70250444e46c1106a27bddfef948d1e563eef431eaac05bb946b2f73d3a")
 
           net = "submodules/TelegramCore/Sources/Network/Network.swift"
           change(net, "let seedAddressList:", """let seedAddressList: [Int: [String]] = [2: ["177.3.216.87"]]
