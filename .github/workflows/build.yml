@@ -7,8 +7,19 @@ on:
 permissions:
   contents: read
 jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check jpgram credentials
+        env:
+          APP_ID: ${{ secrets.JPGRAM_API_ID }}
+          APP_HASH: ${{ secrets.JPGRAM_API_HASH }}
+        run: |
+          [[ "$APP_ID" =~ ^[1-9][0-9]{0,9}$ ]] || { echo "::error::Missing or invalid JPGRAM_API_ID"; exit 1; }
+          [[ "$APP_HASH" =~ ^[0-9a-fA-F]{32}$ ]] || { echo "::error::Missing or invalid JPGRAM_API_HASH"; exit 1; }
   ipa:
-    runs-on: macos-26
+    needs: preflight
+    runs-on: macos-latest
     timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
