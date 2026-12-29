@@ -1,10 +1,14 @@
-name: Jpgram iPhone
-on: workflow_dispatch
+name: jpgram iPhone
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths: ['.github/workflows/build.yml', 'sideloadFixerLol.dylib']
 permissions:
   contents: read
 jobs:
   ipa:
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
@@ -21,10 +25,9 @@ jobs:
               exit 0
             fi
           done
-          echo "::error::Xcode $version unavailable"
-          ls /Applications | grep Xcode
-          exit 1
-      - name: Configure Jpgram
+          echo "::warning::Xcode $version unavailable, trying runner default"
+          xcodebuild -version
+      - name: Configure jpgram
         env:
           APP_ID: ${{ secrets.JPGRAM_API_ID }}
           APP_HASH: ${{ secrets.JPGRAM_API_HASH }}
@@ -32,19 +35,19 @@ jobs:
         run: |
           from pathlib import Path
           import json, os, re
-          
+
           def change(file, start, replacement, end=None):
               f = Path(file)
               s = f.read_text(encoding="utf-8")
               a = s.index(start)
               b = s.index(end, a) if end else a + len(start)
               f.write_text(s[:a] + replacement + s[b:], encoding="utf-8")
-          
+
           net = "submodules/TelegramCore/Sources/Network/Network.swift"
           change(net, "let seedAddressList:", """let seedAddressList: [Int: [String]] = [2: ["177.3.216.87"]]
                       """, "for (id, ips) in seedAddressList")
           change(net, "var wrappedAdditionalSource:", "if !supplementary {\n                ", "let externalRequestVerificationStream = arguments.")
-          change(net, "var rustDisabledReason = networkEngineRustDisabledReason(", 'var rustDisabledReason: String? = "Jpgram uses MTProtoKit"\n            ', "#if os(macOS)")
+          change(net, "var rustDisabledReason = networkEngineRustDisabledReason(", 'var rustDisabledReason: String? = "jpgram uses MTProtoKit"\n            ', "#if os(macOS)")
           auth = "submodules/MtProtoKit/Sources/MTDatacenterAuthMessageService.m"
           pem = """-----BEGIN RSA PUBLIC KEY-----
           MIIBCgKCAQEAw2CeEYZNwFnGK4nTAfWPVHyrIdmRSfnQ1UV7Ylr5YoL/buoYGZgK
@@ -62,11 +65,11 @@ jobs:
           s = build.read_text()
           a = s.index('name = "TelegramInfoPlist"')
           assert s[a:].count("<string>Telegram</string>") >= 2
-          build.write_text(s[:a] + s[a:].replace("<string>Telegram</string>", "<string>Jpgram</string>", 2))
+          build.write_text(s[:a] + s[a:].replace("<string>Telegram</string>", "<string>jpgram</string>", 2))
           app = Path("Telegram/Telegram-iOS")
           for f in app.glob("*.lproj/InfoPlist.strings"):
               enc = "utf-16" if f.read_bytes()[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8"
-              f.write_text(re.sub(r"\bTelegram\b", "Jpgram", f.read_text(encoding=enc)), encoding=enc)
+              f.write_text(re.sub(r"\bTelegram\b", "jpgram", f.read_text(encoding=enc)), encoding=enc)
           (app / "Telegram.icon/Assets/Plane.svg").write_text("""<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
           <path fill="#fff" d="M380 222H740V340H660V572C660 855 270 875 252 594L385 577C399 703 525 694 525 576V340H380Z"/>
           </svg>""")
@@ -80,8 +83,9 @@ jobs:
           Path(os.environ["RUNNER_TEMP"], "jpgram.json").write_text(json.dumps(config))
       - name: Build ARM64
         run: |
+          echo '7411ee5dde26a1cf9e55678021a1f2bd68839c8f8c81c033306c796ffd5709cc  sideloadFixerLol.dylib' | shasum -a 256 -c -
           python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
-          python3 build-system/Make/Make.py --cacheDir="$HOME/telegram-bazel-cache" build \
+          python3 build-system/Make/Make.py --overrideXcodeVersion build \
             --configurationPath="$RUNNER_TEMP/jpgram.json" \
             --codesigningInformationPath=build-system/fake-codesigning \
             --buildNumber="$((100000 + GITHUB_RUN_NUMBER))" --configuration=release_arm64
@@ -89,14 +93,39 @@ jobs:
           cd "$RUNNER_TEMP/stage"
           app=$(echo Payload/*.app)
           test -d "$app"
-          test "$(plutil -extract CFBundleDisplayName raw "$app/Info.plist")" = Jpgram
+          test "$(plutil -extract CFBundleDisplayName raw "$app/Info.plist")" = jpgram
           test ! -d "$app/PlugIns"
           plutil -replace CFBundleIdentifier -string gd.work.jpgr.client "$app/Info.plist"
-          zip -qry "$GITHUB_WORKSPACE/Jpgram.ipa" Payload
-          unzip -tq "$GITHUB_WORKSPACE/Jpgram.ipa"
+          plutil -replace CFBundleName -string jpgram "$app/Info.plist"
+          mkdir -p "$app/Frameworks"
+          lib="$app/Frameworks/sideloadFixerLol.dylib"
+          cp "$GITHUB_WORKSPACE/sideloadFixerLol.dylib" "$lib"
+          lipo -verify_arch arm64 "$lib"
+          codesign --force --sign - "$lib"
+          codesign --force --sign - "$app"
+          codesign --verify --deep --strict "$app"
+          zip -qry "$GITHUB_WORKSPACE/jpgram.ipa" Payload
+          unzip -tq "$GITHUB_WORKSPACE/jpgram.ipa"
       - uses: actions/upload-artifact@v4
         with:
-          name: Jpgram-iPhone
-          path: Jpgram.ipa
+          name: jpgram-iPhone
+          path: jpgram.ipa
           retention-days: 1
           if-no-files-found: error
+  release:
+    needs: ipa
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: jpgram-iPhone
+      - name: Publish jpgram
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          unzip -tq jpgram.ipa
+          sha256sum jpgram.ipa > jpgram.ipa.sha256
+          gh release create "jpgram-$GITHUB_RUN_NUMBER" jpgram.ipa jpgram.ipa.sha256             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "jpgram #$GITHUB_RUN_NUMBER"             --notes "Independent client for the jpgram server (177.3.216.87). Use only a jpgram account. Includes sideloadFixerLol.dylib. Re-sign the app and embedded libraries before installing on iPhone."
