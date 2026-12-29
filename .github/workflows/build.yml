@@ -100,7 +100,20 @@ jobs:
           (app / "Telegram.icon/Assets/Plane.svg").write_text("""<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
           <path fill="#fff" d="M380 222H740V340H660V572C660 855 270 875 252 594L385 577C399 703 525 694 525 576V340H380Z"/>
           </svg>""")
-          change("build-system/Make/Make.py", "self.common_build_args = [", 'self.common_build_args = [\n            "--//Telegram:disableExtensions",')
+          # Build a sideload archive without embedding a development profile.
+          change("build-system/Make/Make.py", "self.common_build_args = [", """self.common_build_args = [
+                      "--//Telegram:disableExtensions",
+                      "--//Telegram:disableProvisioningProfiles",
+                      "--features=disable_legacy_signing",
+                      "--action_env=HOME",
+          """)
+          change("Telegram/BUILD", 'entitlements = ":TelegramEntitlements.entitlements",', 'entitlements = None,')
+          rules = Path("build-system/bazel-rules/rules_apple/apple/internal")
+          change(rules / "ios_rules.bzl",
+                 "if platform_prerequisites.platform.is_device:\n        processor_partials.append(\n            partials.provisioning_profile_partial(",
+                 "if platform_prerequisites.platform.is_device and provisioning_profile:\n        processor_partials.append(\n            partials.provisioning_profile_partial(")
+          change(rules / "rule_support.bzl", "# ios_application\n        apple_product_type.application: _describe_rule_type(",
+                 "# ios_application\n        apple_product_type.application: _describe_rule_type(\n            requires_signing_for_device = False,")
           config = json.loads(Path("build-system/appstore-configuration.json").read_text())
           api_id, api_hash = os.environ["APP_ID"], os.environ["APP_HASH"]
           if not re.fullmatch(r"[1-9]\d{0,9}", api_id) or not re.fullmatch(r"[0-9a-fA-F]{32}", api_hash):
@@ -111,7 +124,6 @@ jobs:
       - name: Build ARM64
         run: |
           echo '7411ee5dde26a1cf9e55678021a1f2bd68839c8f8c81c033306c796ffd5709cc  sideloadFixerLol.dylib' | shasum -a 256 -c -
-          python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
           python3 build-system/Make/Make.py --overrideXcodeVersion build \
             --configurationPath="$RUNNER_TEMP/jpgram.json" \
             --codesigningInformationPath=build-system/fake-codesigning \
@@ -128,7 +140,8 @@ jobs:
           lib="$app/Frameworks/sideloadFixerLol.dylib"
           cp "$GITHUB_WORKSPACE/sideloadFixerLol.dylib" "$lib"
           lipo -verify_arch arm64 "$lib"
-          codesign --force --sign - "$lib"
+          test ! -e "$app/embedded.mobileprovision"
+          find "$app/Frameworks" -depth \( -name '*.framework' -o -name '*.dylib' \) -exec codesign --force --sign - {} +
           codesign --force --sign - "$app"
           codesign --verify --deep --strict "$app"
           zip -qry "$GITHUB_WORKSPACE/jpgram.ipa" Payload
