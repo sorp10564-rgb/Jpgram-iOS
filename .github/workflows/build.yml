@@ -45,6 +45,17 @@ jobs:
             xcrun --kill-cache
           fi
           xcrun --sdk iphoneos metal --version
+      - name: Identify build tools
+        id: tools
+        run: |
+          echo "prefix=jpgram-v1-$(uname -m)-$(xcodebuild -version | tail -1 | awk '{print $NF}')-$(shasum -a 256 versions.json | cut -c1-12)-" >> "$GITHUB_OUTPUT"
+      - name: Restore Bazel action cache
+        uses: actions/cache/restore@v4
+        id: bazel
+        with:
+          path: ~/jpgram-bazel-cache
+          key: ${{ steps.tools.outputs.prefix }}${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ${{ steps.tools.outputs.prefix }}
       - name: Configure jpgram
         env:
           APP_ID: ${{ secrets.JPGRAM_API_ID }}
@@ -63,6 +74,11 @@ jobs:
 
           # Host tools only. The device target remains release_arm64.
           if os.uname().machine == "x86_64":
+              for suffix in [".tar.gz", '"']:
+                  change("MODULE.bazel", "wasi-sdk-33.0-arm64-macos" + suffix,
+                         "wasi-sdk-33.0-x86_64-macos" + suffix)
+              change("MODULE.bazel", "85c997a2665ead91673b5bb88b7d0df3fc8900df3bfa244f720d478187bbdc78",
+                     "18f3f201ba9734e6a4455b0b6410690395a55e9ffa9f6f5066f66083a94b93b3")
               change("versions.json", "9.2.0:dd466352a3e4d3581b8898740ee1ff208866ccbe25f8d367c5dcb950219587e6",
                      "9.2.0:14c9bcb01303b38192e0e2895051c1bcf19bf89d7e416f5aeeeb48b6b624cfbf")
               change("MODULE.bazel", "lean-4.34.1-darwin_aarch64.tar.zst", "lean-4.34.1-darwin.tar.zst")
@@ -122,12 +138,17 @@ jobs:
                         enable_icloud=False, enable_siri=False, is_appstore_build="false")
           Path(os.environ["RUNNER_TEMP"], "jpgram.json").write_text(json.dumps(config))
       - name: Build ARM64
+        id: build
         run: |
           echo '7411ee5dde26a1cf9e55678021a1f2bd68839c8f8c81c033306c796ffd5709cc  sideloadFixerLol.dylib' | shasum -a 256 -c -
-          python3 build-system/Make/Make.py --overrideXcodeVersion build \
+          mkdir -p "$HOME/jpgram-bazel-cache"
+          df -h "$HOME"
+          python3 build-system/Make/Make.py --overrideXcodeVersion --cacheDir="$HOME/jpgram-bazel-cache" build \
             --configurationPath="$RUNNER_TEMP/jpgram.json" \
             --codesigningInformationPath=build-system/fake-codesigning \
             --buildNumber="$((100000 + GITHUB_RUN_NUMBER))" --configuration=release_arm64
+      - name: Package and verify IPA
+        run: |
           unzip -q bazel-bin/Telegram/Telegram.ipa -d "$RUNNER_TEMP/stage"
           cd "$RUNNER_TEMP/stage"
           app=$(echo Payload/*.app)
@@ -152,6 +173,29 @@ jobs:
           path: jpgram.ipa
           retention-days: 1
           if-no-files-found: error
+      - name: Limit cache to 8 GiB
+        if: always() && !cancelled() && steps.build.outcome != 'skipped'
+        id: trim
+        shell: python3 {0}
+        run: |
+          from pathlib import Path
+          cache = Path.home() / "jpgram-bazel-cache"
+          files = [(f.stat().st_mtime, f) for f in cache.rglob("*") if f.is_file() and not f.is_symlink()]
+          size = 0
+          for _, f in sorted(files, reverse=True):
+              length = f.stat().st_size
+              if size + length > 8 * 1024**3:
+                  f.unlink()
+              else:
+                  size += length
+          print(f"Saving {size / 1024**3:.2f} GiB of Bazel outputs")
+      - name: Save Bazel outputs even after a failed build
+        if: always() && !cancelled() && steps.trim.outcome == 'success'
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: ~/jpgram-bazel-cache
+          key: ${{ steps.bazel.outputs.cache-primary-key }}
   release:
     needs: ipa
     if: github.ref == 'refs/heads/master'
