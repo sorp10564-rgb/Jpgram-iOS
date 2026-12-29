@@ -38,6 +38,13 @@ jobs:
           done
           echo "::warning::Xcode $version unavailable, trying runner default"
           xcodebuild -version
+      - name: Install and verify Metal toolchain
+        run: |
+          if ! xcrun --sdk iphoneos metal --version; then
+            xcodebuild -downloadComponent MetalToolchain
+            xcrun --kill-cache
+          fi
+          xcrun --sdk iphoneos metal --version
       - name: Configure jpgram
         env:
           APP_ID: ${{ secrets.JPGRAM_API_ID }}
