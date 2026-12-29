@@ -100,6 +100,10 @@ jobs:
                   fallback = "return []" if file == "ReservedArea.swift" else "return nil"
                   path.write_text(source[:start] + fallback + source[end:])
           if sdk_version < (27, 0):
+              # Xcode 26.6 crashes in SIL CopyPropagation on ShareScreen.init.
+              change("submodules/TelegramUI/Components/ShareScreen/BUILD",
+                     'copts = [\n        "-warnings-as-errors",',
+                     'copts = [\n        "-Onone",\n        "-warnings-as-errors",')
               change("submodules/TelegramCallsUI/BUILD", '["-Wl,-weak_framework,ScreenCaptureKit"]', "[]")
               sim = Path("submodules/DebugSettingsUI/Sources/SimPlanStatusCheck.swift")
               source = sim.read_text()
