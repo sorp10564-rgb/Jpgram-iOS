@@ -177,6 +177,7 @@ jobs:
             --codesigningInformationPath=build-system/fake-codesigning \
             --buildNumber="$((100000 + GITHUB_RUN_NUMBER))" --configuration=release_arm64
       - name: Package and verify IPA
+        id: package
         run: |
           unzip -q bazel-bin/Telegram/Telegram.ipa -d "$RUNNER_TEMP/stage"
           cd "$RUNNER_TEMP/stage"
@@ -189,13 +190,23 @@ jobs:
           mkdir -p "$app/Frameworks"
           lib="$app/Frameworks/sideloadFixerLol.dylib"
           cp "$GITHUB_WORKSPACE/sideloadFixerLol.dylib" "$lib"
-          lipo -verify_arch arm64 "$lib"
+          lipo "$lib" -verify_arch arm64
           test ! -e "$app/embedded.mobileprovision"
-          find "$app/Frameworks" -depth \( -name '*.framework' -o -name '*.dylib' \) -exec codesign --force --sign - {} +
+          while IFS= read -r -d '' item; do
+            codesign --force --sign - "$item"
+          done < <(find "$app/Frameworks" -depth \( -name '*.framework' -o -name '*.dylib' \) -print0)
           codesign --force --sign - "$app"
           codesign --verify --deep --strict "$app"
           zip -qry "$GITHUB_WORKSPACE/jpgram.ipa" Payload
           unzip -tq "$GITHUB_WORKSPACE/jpgram.ipa"
+      - name: Preserve Bazel IPA for packaging retries
+        if: failure() && steps.package.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: jpgram-unpackaged
+          path: bazel-bin/Telegram/Telegram.ipa
+          compression-level: 0
+          retention-days: 1
       - uses: actions/upload-artifact@v4
         with:
           name: jpgram-iPhone
