@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   mac:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 350
     env:
       MAC_REV: 46a3378ec05122a2adddd6ba32e0419f6c770a26
@@ -46,8 +46,8 @@ jobs:
       - uses: actions/cache/restore@v4
         id: cache
         with:
-          key: mac-arm64-${{ env.MAC_REV }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: mac-arm64-${{ env.MAC_REV }}-
+          key: mac-${{ runner.arch }}-${{ env.MAC_REV }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: mac-${{ runner.arch }}-${{ env.MAC_REV }}-
           path: |
             native/core-xprojects/*/build
             ~/Library/Caches/TelegramBuild/Lean
@@ -77,7 +77,7 @@ jobs:
         run: |
           xcodebuild -workspace Telegram-Mac.xcworkspace -scheme Release -configuration Release \
             -skipPackagePluginValidation -derivedDataPath "$RUNNER_TEMP/Derived" \
-            -destination 'generic/platform=macOS' ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
+            -destination 'generic/platform=macOS' 'ARCHS=arm64 x86_64' ONLY_ACTIVE_ARCH=NO \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO DEVELOPMENT_TEAM= \
             'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) STABLE' build -quiet
       - name: Verify and package jpgram
@@ -88,7 +88,7 @@ jobs:
           info="$app/Contents/Info.plist"
           test "$(plutil -extract CFBundleIdentifier raw "$info")" = gd.work.jpgr.mac
           exe="$app/Contents/MacOS/$(plutil -extract CFBundleExecutable raw "$info")"
-          lipo "$exe" -verify_arch arm64
+          lipo "$exe" -verify_arch arm64 x86_64
           codesign --force --deep --sign - "$app"
           codesign --verify --deep --strict "$app"
           TG_ISOLATED_PROFILE=jpgram-ci "$exe" > "$RUNNER_TEMP/start.log" 2>&1 &
@@ -97,13 +97,13 @@ jobs:
           if ! kill -0 "$pid"; then tail -60 "$RUNNER_TEMP/start.log"; exit 1; fi
           kill "$pid"
           ln -s /Applications dist/Applications
-          hdiutil create -volname jpgram -srcfolder dist -format UDZO jpgram-arm64.dmg
-          hdiutil verify jpgram-arm64.dmg
-          shasum -a 256 jpgram-arm64.dmg > jpgram-arm64.dmg.sha256
+          hdiutil create -volname jpgram -srcfolder dist -format UDZO jpgram-universal.dmg
+          hdiutil verify jpgram-universal.dmg
+          shasum -a 256 jpgram-universal.dmg > jpgram-universal.dmg.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: jpgram-mac
-          path: jpgram-arm64.dmg*
+          path: jpgram-universal.dmg*
           if-no-files-found: error
   release:
     needs: mac
@@ -118,8 +118,8 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha256sum -c jpgram-arm64.dmg.sha256
-          gh release create "jpgram-mac-$GITHUB_RUN_NUMBER" jpgram-arm64.dmg* \
+          sha256sum -c jpgram-universal.dmg.sha256
+          gh release create "jpgram-mac-$GITHUB_RUN_NUMBER" jpgram-universal.dmg* \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
             --title "jpgram macOS #$GITHUB_RUN_NUMBER" \
-            --notes "Independent Apple Silicon client for jpgram (177.3.216.87). Use only a jpgram account. Ad-hoc signed, not notarized. Source: https://github.com/TelegramMessenger/telegram-macos/tree/46a3378ec05122a2adddd6ba32e0419f6c770a26 plus macos/ and .github/workflows/macos.yml in this tag."
+            --notes "Independent Apple Silicon and Intel client for jpgram (177.3.216.87). Use only a jpgram account. Ad-hoc signed, not notarized. Source: https://github.com/TelegramMessenger/telegram-macos/tree/46a3378ec05122a2adddd6ba32e0419f6c770a26 plus macos/ and .github/workflows/macos.yml in this tag."
