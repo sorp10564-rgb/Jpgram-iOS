@@ -116,9 +116,21 @@ jobs:
                              alert + "}\n")
 
           net = "submodules/TelegramCore/Sources/Network/Network.swift"
-          change(net, "let seedAddressList:", """let seedAddressList: [Int: [String]] = [2: ["177.3.216.87"]]
-                      """, "for (id, ips) in seedAddressList")
-          change(net, "var wrappedAdditionalSource:", "if !supplementary {\n                ", "let externalRequestVerificationStream = arguments.")
+          change(net, "let seedAddressList:", '''let jpAddresses = [UInt16(443), UInt16(2398)].flatMap { port in
+                          [false, true].map { media in
+                              MTDatacenterAddress(ip: "177.3.216.87", port: port, preferForMedia: media, restrictToTcp: true, cdn: false, preferForProxy: false, secret: nil)
+                          }
+                      }
+                      for id in 1...5 {
+                          context.setSeedAddressSetForDatacenterWithId(id, seedAddressSet: MTDatacenterAddressSet(addressList: jpAddresses))
+                      }
+                      context.keychain = keychain
+                      // Replace stale cached routes on upgrade, including the download DCs.
+                      for id in 1...5 {
+                          context.updateAddressSetForDatacenter(withId: id, addressSet: MTDatacenterAddressSet(addressList: jpAddresses), forceUpdateSchemes: true)
+                      }
+                      if !supplementary {
+                          ''', "let externalRequestVerificationStream = arguments.")
           change(net, "var rustDisabledReason = networkEngineRustDisabledReason(", 'var rustDisabledReason: String? = "jpgram uses MTProtoKit"\n            ', "#if os(macOS)")
           auth = "submodules/MtProtoKit/Sources/MTDatacenterAuthMessageService.m"
           pem = """-----BEGIN RSA PUBLIC KEY-----
