@@ -100,6 +100,11 @@ jobs:
           flag = "-DCMAKE_OSX_ARCHITECTURES=arm64"
           assert source.count(flag) == 1 and "-DTD_GENERATE_SOURCE_FILES=ON" in source
           script.write_text(source.replace(flag, "-DCMAKE_SYSTEM_NAME=Darwin -DCMAKE_SYSTEM_PROCESSOR=arm64 " + flag))
+          # Link both Nova probes, but only run slices the host can execute.
+          probe = Path("submodules/nova/safe/embed/check-personality.sh")
+          source = probe.read_text()
+          assert source.count("arch -x86_64 /usr/bin/true") == 1
+          probe.write_text(source.replace("arch -x86_64 /usr/bin/true", 'arch "-$arch" /usr/bin/true'))
           PY
       - name: Build native libraries
         id: libs
