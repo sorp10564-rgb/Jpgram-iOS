@@ -1,8 +1,8 @@
-name: jpgram iPhone
+name: jpgram iPhone 13.5.2 Test
 on:
   workflow_dispatch:
   push:
-    branches: [master]
+    branches: [test/ios-13.5.2]
     paths: ['.github/workflows/build.yml', 'sideloadFixerLol.dylib']
 permissions:
   contents: read
@@ -81,10 +81,10 @@ jobs:
                      "18f3f201ba9734e6a4455b0b6410690395a55e9ffa9f6f5066f66083a94b93b3")
               change("versions.json", "9.2.0:dd466352a3e4d3581b8898740ee1ff208866ccbe25f8d367c5dcb950219587e6",
                      "9.2.0:14c9bcb01303b38192e0e2895051c1bcf19bf89d7e416f5aeeeb48b6b624cfbf")
-              change("MODULE.bazel", "lean-4.34.1-darwin_aarch64.tar.zst", "lean-4.34.1-darwin.tar.zst")
-              change("MODULE.bazel", "lean-4.34.1-darwin_aarch64", "lean-4.34.1-darwin")
-              change("MODULE.bazel", "65f22a4f047738ec742667b3247e836a86ebf06eabc12655c3dee00637e37866",
-                     "c2fee70250444e46c1106a27bddfef948d1e563eef431eaac05bb946b2f73d3a")
+              change("MODULE.bazel", "lean-4.36.0-darwin_aarch64.tar.zst", "lean-4.36.0-darwin.tar.zst")
+              change("MODULE.bazel", "lean-4.36.0-darwin_aarch64", "lean-4.36.0-darwin")
+              change("MODULE.bazel", "49acada8749ad1343eff1224a3d2510ac61ed53363d37b5e738e8c587e7deabd",
+                     "476f9dcf7bee6a070e39a6b15cab7ada48b0086bd91d6e61aa1a454d3da409ce")
 
           # Runtime availability checks alone cannot compile against an older UIKit.
           import subprocess
@@ -196,6 +196,7 @@ jobs:
           app=$(echo Payload/*.app)
           test -d "$app"
           test "$(plutil -extract CFBundleDisplayName raw "$app/Info.plist")" = jpgram
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = 13.5.2
           test ! -d "$app/PlugIns"
           plutil -replace CFBundleIdentifier -string gd.work.jpgr.client "$app/Info.plist"
           plutil -replace CFBundleName -string jpgram "$app/Info.plist"
@@ -250,7 +251,7 @@ jobs:
           key: ${{ steps.bazel.outputs.cache-primary-key }}
   release:
     needs: ipa
-    if: github.ref == 'refs/heads/master'
+    if: github.ref == 'refs/heads/test/ios-13.5.2'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -264,4 +265,4 @@ jobs:
         run: |
           unzip -tq jpgram.ipa
           sha256sum jpgram.ipa > jpgram.ipa.sha256
-          gh release create "jpgram-$GITHUB_RUN_NUMBER" jpgram.ipa jpgram.ipa.sha256             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "jpgram #$GITHUB_RUN_NUMBER"             --notes "Independent client for the jpgram server (177.3.216.87). Use only a jpgram account. Includes sideloadFixerLol.dylib. Re-sign the app and embedded libraries before installing on iPhone."
+          gh release create "jpgram-test-13.5.2-$GITHUB_RUN_NUMBER" --prerelease --latest=false jpgram.ipa jpgram.ipa.sha256             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "jpgram iPhone 13.5.2 Test #$GITHUB_RUN_NUMBER"             --notes "Test build from Telegram-iOS 99f0824af4 (13.5.2). Independent client for the jpgram server (177.3.216.87). Use only a jpgram account. Includes sideloadFixerLol.dylib. Re-sign the app and embedded libraries before installing on iPhone."
