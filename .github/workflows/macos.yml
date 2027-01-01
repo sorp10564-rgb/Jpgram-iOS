@@ -141,6 +141,20 @@ jobs:
           assert block.count('SWIFT_OPTIMIZATION_LEVEL = "-O";') == 1
           block = block.replace('SWIFT_OPTIMIZATION_LEVEL = "-O";', 'SWIFT_OPTIMIZATION_LEVEL = "-Onone";')
           project.write_text(s[:a] + block + s[b:])
+          # Give the Swift 6.3 type checker one Value expression at a time.
+          source = Path("packages/GroupCallScreenUI/Sources/GroupCallScreenUI/GroupCallSettingsLoomLibrary.swift")
+          code = source.read_text()
+          a = code.index("        return .record([", code.index("public static func record(state:"))
+          b = code.index("        ])", a)
+          entries = code[a:b].splitlines()[1:]
+          assert len(entries) == 20
+          lines = ["        var fields: [String: Value] = [:]"]
+          for entry in entries:
+              key, value = entry.strip().split(": ", 1)
+              assert key.startswith('"') and value.endswith(",")
+              lines.append(f"        fields[{key}] = {value[:-1]}")
+          lines.append("        return .record(fields)")
+          source.write_text(code[:a] + "\n".join(lines) + code[b + len("        ])"):])
       - name: Build native macOS app
         working-directory: native
         run: |
