@@ -100,6 +100,13 @@ jobs:
                   fallback = "return []" if file == "ReservedArea.swift" else "return nil"
                   path.write_text(source[:start] + fallback + source[end:])
           if sdk_version < (27, 0):
+              # iOS 26 SDK lacks the phone-number checks. Use the existing unavailable result.
+              checker = "submodules/TelegramUI/Components/Settings/SimBindingCore/Sources/SimStatusChecker.swift"
+              change(checker, "        if #available(iOS 27.0, *) {",
+                     "        return false\n    }\n", "\n}\n\n/// The app's SIM")
+              change(checker, "                guard #available(iOS 27.0, *)",
+                     "                complete(SimCheckObservation(authorization: nil, authorizationBefore: nil, hint: nil, interactive: interactive, checkDate: checkDate))",
+                     "\n            }\n            return ActionDisposable")
               # Xcode 26 imports AVAudioConverter's input block as escaping.
               change("submodules/TelegramUI/Components/Chat/ChatInputDictationEngine/Sources/MessageAudioDecoder.swift",
                      "atEnd: () -> Bool, read: (AVAudioPCMBuffer, AVAudioFrameCount)",
