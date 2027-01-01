@@ -4,6 +4,8 @@ import Postbox
 public enum AccountEnvironment: Int32 {
     case production = 0
     case test = 1
+    // Value 0 belongs to existing jpgram accounts. Do not reinterpret it on upgrade.
+    case telegramProduction = 2
 }
 
 public final class AccountEnvironmentAttribute: Codable, Equatable {

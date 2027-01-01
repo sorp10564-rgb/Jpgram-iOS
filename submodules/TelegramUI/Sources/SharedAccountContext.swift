@@ -873,25 +873,26 @@ public final class SharedAccountContextImpl: SharedAccountContext {
                 struct AccountPeerKey: Hashable {
                     let peerId: EnginePeer.Id
                     let isTestingEnvironment: Bool
+                    let telegramProduction: Bool
                 }
                 
                 var existingAccountPeerKeys = Set<AccountPeerKey>()
                 if case .rest = stage {
                     // A duplicate of the primary account's peer is removed as it would have been in one batch.
                     for (_, context, _) in self.activeAccountsValue!.accounts {
-                        existingAccountPeerKeys.insert(AccountPeerKey(peerId: context.account.peerId, isTestingEnvironment: context.account.testingEnvironment))
+                        existingAccountPeerKeys.insert(AccountPeerKey(peerId: context.account.peerId, isTestingEnvironment: context.account.testingEnvironment, telegramProduction: context.account.id.usesTelegramProduction))
                     }
                 }
                 for accountRecord in addedAccounts {
                     if let account = accountRecord.1 {
-                        if existingAccountPeerKeys.contains(AccountPeerKey(peerId: account.peerId, isTestingEnvironment: account.testingEnvironment)) {
+                        if existingAccountPeerKeys.contains(AccountPeerKey(peerId: account.peerId, isTestingEnvironment: account.testingEnvironment, telegramProduction: account.id.usesTelegramProduction)) {
                             let _ = accountManager.transaction({ transaction in
                                 transaction.updateRecord(accountRecord.0, { _ in
                                     return nil
                                 })
                             }).start()
                         } else {
-                            existingAccountPeerKeys.insert(AccountPeerKey(peerId: account.peerId, isTestingEnvironment: account.testingEnvironment))
+                            existingAccountPeerKeys.insert(AccountPeerKey(peerId: account.peerId, isTestingEnvironment: account.testingEnvironment, telegramProduction: account.id.usesTelegramProduction))
                             if let index = self.activeAccountsValue?.accounts.firstIndex(where: { $0.0 == account.id }) {
                                 self.activeAccountsValue?.accounts.remove(at: index)
                                 self.managedAccountDisposables.set(nil, forKey: account.id)
@@ -1972,34 +1973,22 @@ public final class SharedAccountContextImpl: SharedAccountContext {
             let (primary, activeAccounts, _) = activeAccountsAndInfo
             var appliedApsList: [Signal<Bool?, NoError>] = []
             var appliedVoipList: [Signal<Never, NoError>] = []
-            var activeProductionUserIds = activeAccounts.map({ $0.1 }).filter({ !$0.account.testingEnvironment }).map({ $0.account.peerId.id })
-            var activeTestingUserIds = activeAccounts.map({ $0.1 }).filter({ $0.account.testingEnvironment }).map({ $0.account.peerId.id })
-            
-            let allProductionUserIds = activeProductionUserIds
-            let allTestingUserIds = activeTestingUserIds
-            
-            if !settings.allAccounts {
-                if let primary = primary {
-                    if !primary.account.testingEnvironment {
-                        activeProductionUserIds = [primary.account.peerId.id]
-                        activeTestingUserIds = []
-                    } else {
-                        activeProductionUserIds = []
-                        activeTestingUserIds = [primary.account.peerId.id]
-                    }
-                } else {
-                    activeProductionUserIds = []
-                    activeTestingUserIds = []
-                }
-            }
-            
             for (_, account, _) in activeAccounts {
+                let otherIds = activeAccounts.compactMap { entry -> EnginePeer.Id? in
+                    let other = entry.1.account
+                    guard other.id != account.account.id,
+                          other.testingEnvironment == account.account.testingEnvironment,
+                          other.id.usesTelegramProduction == account.account.id.usesTelegramProduction else {
+                        return nil
+                    }
+                    return other.peerId
+                }.map { $0.id }
                 let appliedAps: Signal<Bool, NoError>
                 let appliedVoip: Signal<Never, NoError>
                 
-                if !activeProductionUserIds.contains(account.account.peerId.id) && !activeTestingUserIds.contains(account.account.peerId.id) {
+                if !settings.allAccounts && primary?.account.id != account.account.id {
                     if let apsNotificationToken {
-                        appliedAps = account.engine.accountData.unregisterNotificationToken(token: apsNotificationToken, type: .aps(encrypt: false), otherAccountUserIds: (account.account.testingEnvironment ? allTestingUserIds : allProductionUserIds).filter({ $0 != account.account.peerId.id }))
+                        appliedAps = account.engine.accountData.unregisterNotificationToken(token: apsNotificationToken, type: .aps(encrypt: false), otherAccountUserIds: otherIds)
                         |> map { _ -> Bool in
                         }
                         |> then(.single(true))
@@ -2013,11 +2002,11 @@ public final class SharedAccountContextImpl: SharedAccountContext {
                         guard let token = token else {
                             return .complete()
                         }
-                        return account.engine.accountData.unregisterNotificationToken(token: token, type: .voip, otherAccountUserIds: (account.account.testingEnvironment ? allTestingUserIds : allProductionUserIds).filter({ $0 != account.account.peerId.id }))
+                        return account.engine.accountData.unregisterNotificationToken(token: token, type: .voip, otherAccountUserIds: otherIds)
                     }
                 } else {
                     if let apsNotificationToken {
-                        appliedAps = account.engine.accountData.registerNotificationToken(token: apsNotificationToken, type: .aps(encrypt: true), sandbox: sandbox, otherAccountUserIds: (account.account.testingEnvironment ? activeTestingUserIds : activeProductionUserIds).filter({ $0 != account.account.peerId.id }), excludeMutedChats: !settings.includeMuted)
+                        appliedAps = account.engine.accountData.registerNotificationToken(token: apsNotificationToken, type: .aps(encrypt: true), sandbox: sandbox, otherAccountUserIds: settings.allAccounts ? otherIds : [], excludeMutedChats: !settings.includeMuted)
                     } else {
                         appliedAps = .single(true)
                     }
@@ -2027,7 +2016,7 @@ public final class SharedAccountContextImpl: SharedAccountContext {
                         guard let token = token else {
                             return .complete()
                         }
-                        return account.engine.accountData.registerNotificationToken(token: token, type: .voip, sandbox: sandbox, otherAccountUserIds: (account.account.testingEnvironment ? activeTestingUserIds : activeProductionUserIds).filter({ $0 != account.account.peerId.id }), excludeMutedChats: !settings.includeMuted)
+                        return account.engine.accountData.registerNotificationToken(token: token, type: .voip, sandbox: sandbox, otherAccountUserIds: settings.allAccounts ? otherIds : [], excludeMutedChats: !settings.includeMuted)
                         |> ignoreValues
                     }
                 }

@@ -4,6 +4,31 @@ import SwiftSignalKit
 internal import TelegramApi
 import MtProtoKit
 
+// Routes are immutable for an account id. Load the production marker from
+// account metadata before opening its Postbox, including supplementary opens.
+private let telegramProductionIds = Atomic<Set<AccountRecordId>>(value: [])
+
+public extension AccountRecordId {
+    var usesTelegramProduction: Bool {
+        return telegramProductionIds.with { $0.contains(self) }
+    }
+
+    func loadServer(_ attributes: [TelegramAccountRecordAttribute]) {
+        if attributes.contains(where: {
+            if case let .environment(value) = $0 {
+                return value.environment == .telegramProduction
+            }
+            return false
+        }) {
+            let _ = telegramProductionIds.modify { ids in
+                var updated = ids
+                updated.insert(self)
+                return updated
+            }
+        }
+    }
+}
+
 private enum AccountKind {
     case authorized
     case unauthorized

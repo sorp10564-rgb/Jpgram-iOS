@@ -260,7 +260,11 @@ typedef enum {
             _stage = MTDatacenterAuthStagePQ;
         }
     } else {
-        _publicKeys = defaultPublicKeys(!mtProto.context.isTestingEnvironment);
+        if (mtProto.context.useJpgramServer) {
+            _publicKeys = @[[[MTDatacenterAuthPublicKey alloc] initWithPublicKey:@"-----BEGIN RSA PUBLIC KEY-----\nMIIBCgKCAQEAw2CeEYZNwFnGK4nTAfWPVHyrIdmRSfnQ1UV7Ylr5YoL/buoYGZgK\nlCuui4jf8X3b5BySt6LQrwHe7Ttm/Dh7bc+VJ2DuRq32sbDJ1EeLK3SQpwRFK5tO\nncAoUS7lIFCmbXkL3IOrGzVFkI/RAZ8dvFZ6nwz8efEM49O05lPmII2GOUod3XVF\npf8SWo4j2PjSBFdYRi7MvJ95eeVQyLkX22c6VnFTXUl+zH23VAWeI7Xj0ESvmhOV\n8uTGLdDyc4msCpgcsFZtaNOWFzsjbsb+PVWVxYck5+x5fdaloSzsjD7kMpVP3VVs\n8lwofGtaFoVC2pIQAlW9yBAFGafMFNo/6QIDAQAB\n-----END RSA PUBLIC KEY-----"]];
+        } else {
+            _publicKeys = defaultPublicKeys(!mtProto.context.isTestingEnvironment);
+        }
         _stage = MTDatacenterAuthStagePQ;
     }
     

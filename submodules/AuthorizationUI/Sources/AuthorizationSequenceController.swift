@@ -278,27 +278,48 @@ public final class AuthorizationSequenceController: NavigationController, ASAuth
                                             AuthorizationSequenceController.presentEmailComposeController(sharedContext: strongSelf.sharedContext, address: "recover@telegram.org", subject: strongSelf.presentationData.strings.Login_PhoneBannedEmailSubject(formattedNumber).string, body: strongSelf.presentationData.strings.Login_PhoneBannedEmailBody(formattedNumber, appVersion, systemVersion, locale, mnc).string, from: controller, presentationData: strongSelf.presentationData)
                                         }))
                                     case let .generic(info):
-                                        text = strongSelf.presentationData.strings.Login_UnknownError
-                                        actions.append(TextAlertAction(type: .genericAction, title: strongSelf.presentationData.strings.Common_OK, action: {}))
-                                        actions.append(TextAlertAction(type: .defaultAction, title: strongSelf.presentationData.strings.Login_PhoneNumberHelp, action: { [weak controller] in
-                                            guard let strongSelf = self, let controller = controller else {
-                                                return
-                                            }
-                                            let formattedNumber = formatPhoneNumber(number)
-                                            let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "unknown"
-                                            let systemVersion = UIDevice.current.systemVersion
-                                            let locale = Locale.current.identifier
-                                            let carrier = CTCarrier()
-                                            let mnc = carrier.mobileNetworkCode ?? "none"
-                                            let errorString: String
-                                            if let (code, description) = info {
-                                                errorString = "\(code): \(description)"
+                                        let isJpgram = !strongSelf.account.testingEnvironment && !strongSelf.account.id.usesTelegramProduction
+                                        if isJpgram {
+                                            // Never show arbitrary RPC payloads or include account details in an email.
+                                            let known: Set<String> = [
+                                                "API_ID_INVALID", "API_ID_PUBLISHED_FLOOD", "AUTH_RESTART",
+                                                "PHONE_NUMBER_APP_SIGNUP_FORBIDDEN", "PHONE_PASSWORD_FLOOD",
+                                                "INPUT_METHOD_INVALID", "CONNECTION_API_ID_INVALID", "LAYER_INVALID",
+                                                "METHOD_INVALID", "CONNECTION_LAYER_INVALID", "INTERNAL_SERVER_ERROR",
+                                                "AUTH_KEY_UNREGISTERED", "AUTH_KEY_INVALID", "CODE_SETTINGS_INVALID",
+                                                "RPC_CALL_FAIL", "RPC_MCGET_FAIL", "MSG_WAIT_FAILED", "PHONE_NUMBER_UNOCCUPIED"
+                                            ]
+                                            if let (status, reason) = info {
+                                                let label = known.contains(reason) ? reason : "RPC_ERROR"
+                                                text = "Jpgram server\n\(label) (\(status))"
                                             } else {
-                                                errorString = "unknown"
+                                                text = "Jpgram server\n" + strongSelf.presentationData.strings.Login_NetworkError
                                             }
-                                            
-                                            AuthorizationSequenceController.presentEmailComposeController(sharedContext: strongSelf.sharedContext, address: "recover@telegram.org", subject: strongSelf.presentationData.strings.Login_PhoneGenericEmailSubject(formattedNumber).string, body: strongSelf.presentationData.strings.Login_PhoneGenericEmailBody(formattedNumber, errorString, appVersion, systemVersion, locale, mnc).string, from: controller, presentationData: strongSelf.presentationData)
-                                        }))
+                                        } else {
+                                            text = strongSelf.presentationData.strings.Login_UnknownError
+                                        }
+                                        actions.append(TextAlertAction(type: .genericAction, title: strongSelf.presentationData.strings.Common_OK, action: {}))
+                                        if !isJpgram {
+                                            actions.append(TextAlertAction(type: .defaultAction, title: strongSelf.presentationData.strings.Login_PhoneNumberHelp, action: { [weak controller] in
+                                                guard let strongSelf = self, let controller = controller else {
+                                                    return
+                                                }
+                                                let formattedNumber = formatPhoneNumber(number)
+                                                let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "unknown"
+                                                let systemVersion = UIDevice.current.systemVersion
+                                                let locale = Locale.current.identifier
+                                                let carrier = CTCarrier()
+                                                let mnc = carrier.mobileNetworkCode ?? "none"
+                                                let errorString: String
+                                                if let (code, description) = info {
+                                                    errorString = "\(code): \(description)"
+                                                } else {
+                                                    errorString = "unknown"
+                                                }
+
+                                                AuthorizationSequenceController.presentEmailComposeController(sharedContext: strongSelf.sharedContext, address: "recover@telegram.org", subject: strongSelf.presentationData.strings.Login_PhoneGenericEmailSubject(formattedNumber).string, body: strongSelf.presentationData.strings.Login_PhoneGenericEmailBody(formattedNumber, errorString, appVersion, systemVersion, locale, mnc).string, from: controller, presentationData: strongSelf.presentationData)
+                                            }))
+                                        }
                                     case .timeout:
                                         text = strongSelf.presentationData.strings.Login_NetworkError
                                         actions.append(TextAlertAction(type: .defaultAction, title: strongSelf.presentationData.strings.Common_OK, action: {}))

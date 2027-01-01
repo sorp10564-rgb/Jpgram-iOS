@@ -336,6 +336,12 @@ public func accountWithId(accountManager: AccountManager<TelegramAccountManagerT
                     LaunchSyncTimeline.forAccount(id: id.int64).mark(.postboxOpened)
                 }
                 return accountManager.transaction { transaction -> (LocalizationSettings?, ProxySettings?, NetworkEngineInputs, LeanSyncCoreSwitchInputs) in
+                    if let auth = transaction.getCurrentAuth() {
+                        auth.id.loadServer(auth.attributes)
+                    }
+                    for record in transaction.getRecords() {
+                        record.id.loadServer(record.attributes)
+                    }
                     var localizationSettings: LocalizationSettings?
                     if !supplementary {
                         localizationSettings = transaction.getSharedData(SharedDataKeys.localizationSettings)?.get(LocalizationSettings.self)
@@ -1903,6 +1909,12 @@ public func standaloneStateManager(
             Logger.shared.log("StandaloneStateManager", "Received postbox: valid")
             
             return accountManager.transaction { transaction -> (LocalizationSettings?, ProxySettings?, NetworkEngineInputs, LeanSyncCoreSwitchInputs) in
+                if let auth = transaction.getCurrentAuth() {
+                    auth.id.loadServer(auth.attributes)
+                }
+                for record in transaction.getRecords() {
+                    record.id.loadServer(record.attributes)
+                }
                 return (nil, transaction.getSharedData(SharedDataKeys.proxySettings)?.get(ProxySettings.self), networkEngineInputs(transaction: transaction), leanSyncCoreSwitchInputs(transaction: transaction))
             }
             |> mapToSignal { localizationSettings, proxySettings, networkEngine, leanSyncCoreInputs -> Signal<AccountStateManager?, NoError> in
