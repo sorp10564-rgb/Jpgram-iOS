@@ -91,6 +91,14 @@ jobs:
           sdk = subprocess.check_output(["xcrun", "--sdk", "iphoneos", "--show-sdk-version"], text=True)
           sdk_version = tuple(map(int, sdk.strip().split(".")[:2]))
           if sdk_version < (27, 1):
+              camera = Path("submodules/TelegramUI/Components/DualVideoMessage/DualVideoMessageCamera/Sources/")
+              change(camera / "UI/ScreenFold.swift",
+                     "        if #available(iOS 27.1, *) {\n            view.addInteraction(UIHingeInteraction",
+                     "        return", "\n    }\n\n    #if DEBUG")
+              # Preserve the numeric reason for SDK-specific camera interruptions.
+              change(camera / "Capture/AVDualCameraSource.swift",
+                     '        @unknown default:\n            return "reason',
+                     '        default:\n            return "reason')
               for file in ("ReservedArea.swift", "WindowContent.swift"):
                   path = Path("submodules/Display/Source") / file
                   source = path.read_text()
