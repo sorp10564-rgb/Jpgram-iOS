@@ -100,6 +100,10 @@ jobs:
                   fallback = "return []" if file == "ReservedArea.swift" else "return nil"
                   path.write_text(source[:start] + fallback + source[end:])
           if sdk_version < (27, 0):
+              # Xcode 26 imports AVAudioConverter's input block as escaping.
+              change("submodules/TelegramUI/Components/Chat/ChatInputDictationEngine/Sources/MessageAudioDecoder.swift",
+                     "atEnd: () -> Bool, read: (AVAudioPCMBuffer, AVAudioFrameCount)",
+                     "atEnd: @escaping () -> Bool, read: @escaping (AVAudioPCMBuffer, AVAudioFrameCount)")
               # Xcode 26.6 crashes in SIL CopyPropagation on ShareScreen.init.
               change("submodules/TelegramUI/Components/ShareScreen/BUILD",
                      'copts = [\n        "-warnings-as-errors",',
