@@ -579,7 +579,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         try! PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .mainApp, biometricKeychainService: walletBiometricKeychainService), privateAccessGroup: {
             BuildConfig.keychainAccessGroup(baseAppBundleId: baseAppBundleId)
         })
-        let maybeAppGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)
+        // This standalone build has no app-group entitlement or extensions.
+        let maybeAppGroupUrl = try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
         
         let buildConfig = BuildConfig(baseAppBundleId: baseAppBundleId)
         self.buildConfig = buildConfig
@@ -798,7 +799,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         case let .unavailable(reason):
             Logger.shared.log("DatabaseKey", "unavailable: \(reason)")
             postboxLogSync()
-            preconditionFailure("The database key is unavailable: \(reason)")
+            let alert = UIAlertController(title: "jpgram", message: "Cannot open the local database. Unlock your iPhone and reopen the app. If this persists, check the signing identity and Keychain access.", preferredStyle: .alert)
+            self.mainWindow?.presentNative(alert)
+            return true
         }
         let encryptionParameters = ValueBoxEncryptionParameters(forceEncryptionIfNoSet: false, key: ValueBoxEncryptionParameters.Key(data: databaseKey.key)!, salt: ValueBoxEncryptionParameters.Salt(data: databaseKey.salt)!)
 

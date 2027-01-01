@@ -145,9 +145,6 @@ jobs:
           for f in app.glob("*.lproj/InfoPlist.strings"):
               enc = "utf-16" if f.read_bytes()[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8"
               f.write_text(re.sub(r"\bTelegram\b", "jpgram", f.read_text(encoding=enc)), encoding=enc)
-          (app / "Telegram.icon/Assets/Plane.svg").write_text("""<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-          <path fill="#fff" d="M380 222H740V340H660V572C660 855 270 875 252 594L385 577C399 703 525 694 525 576V340H380Z"/>
-          </svg>""")
           # Build a sideload archive without embedding a development profile.
           change("build-system/Make/Make.py", "self.common_build_args = [", """self.common_build_args = [
                       "--//Telegram:disableExtensions",
@@ -189,7 +186,7 @@ jobs:
           test "$(plutil -extract CFBundleDisplayName raw "$app/Info.plist")" = jpgram
           test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = 13.5.2
           test ! -d "$app/PlugIns"
-          plutil -replace CFBundleIdentifier -string gd.work.jpgr.preview "$app/Info.plist"
+          plutil -replace CFBundleIdentifier -string gd.work.jpgr.standalone "$app/Info.plist"
           plutil -replace CFBundleName -string jpgram "$app/Info.plist"
           mkdir -p "$app/Frameworks"
           lib="$app/Frameworks/sideloadFixerLol.dylib"
@@ -203,6 +200,12 @@ jobs:
           codesign --verify --deep --strict "$app"
           zip -qry "$GITHUB_WORKSPACE/jpgram.ipa" Payload
           unzip -tq "$GITHUB_WORKSPACE/jpgram.ipa"
+          # The loader already checks for the optional library before calling dlopen.
+          mv "$lib" "$RUNNER_TEMP/sideloadFixerLol.dylib"
+          codesign --force --sign - "$app"
+          codesign --verify --deep --strict "$app"
+          zip -qry "$GITHUB_WORKSPACE/jpgram-no-fixer.ipa" Payload
+          unzip -tq "$GITHUB_WORKSPACE/jpgram-no-fixer.ipa"
       - name: Preserve Bazel IPA for packaging retries
         if: failure() && steps.package.outcome == 'failure'
         uses: actions/upload-artifact@v4
@@ -214,7 +217,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: jpgram-iPhone
-          path: jpgram.ipa
+          path: |
+            jpgram.ipa
+            jpgram-no-fixer.ipa
           retention-days: 1
           if-no-files-found: error
       - name: Limit cache to 8 GiB
@@ -255,5 +260,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           unzip -tq jpgram.ipa
+          unzip -tq jpgram-no-fixer.ipa
           sha256sum jpgram.ipa > jpgram.ipa.sha256
-          gh release create "jpgram-test-13.5.2-$GITHUB_RUN_NUMBER" --prerelease --latest=false jpgram.ipa jpgram.ipa.sha256             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "jpgram iPhone 13.5.2 Test #$GITHUB_RUN_NUMBER"             --notes "Test build from Telegram-iOS 99f0824af4 (13.5.2). Default: Jpgram server (177.3.216.87). Only use a jpgram account there. Select Production server or Test server in Debug > Accounts to add a Telegram production or test account. Keep the preview bundle ID separate from stable. Includes sideloadFixerLol.dylib. Re-sign the app and embedded libraries before installing on iPhone."
+          sha256sum jpgram-no-fixer.ipa > jpgram-no-fixer.ipa.sha256
+          gh release create "jpgram-test-13.5.2-$GITHUB_RUN_NUMBER" --prerelease --latest=false jpgram.ipa jpgram.ipa.sha256 jpgram-no-fixer.ipa jpgram-no-fixer.ipa.sha256             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "jpgram iPhone 13.5.2 Test #$GITHUB_RUN_NUMBER"             --notes "Test build from Telegram-iOS 99f0824af4 (13.5.2). Default: Jpgram server (177.3.216.87). Only use a jpgram account there. Select Production server or Test server in Debug > Accounts to add a Telegram production or test account. Keep the preview bundle ID separate from stable. New standalone container. Original icons. jpgram.ipa includes sideloadFixerLol.dylib. jpgram-no-fixer.ipa omits it for startup diagnosis. Install one variant at a time. Re-sign the app and embedded libraries before installing on iPhone."

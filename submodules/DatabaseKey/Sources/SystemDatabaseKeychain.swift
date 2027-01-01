@@ -15,21 +15,20 @@ public protocol DatabaseKeychain: AnyObject {
     func update(_ bytes: Data) -> Int32
 }
 
-/// The real item: a generic password in the app group's access group, available after the first unlock, never synchronized.
+/// The real item: a generic password in the signed app's default keychain, available after the first unlock, never synchronized.
 /// Needs the app's entitlements, so it is compiled but not unit-tested; every rule is tested through a fake.
 public final class SystemDatabaseKeychain: DatabaseKeychain {
-    private let accessGroup: String
+    private let service: String
 
     public init(baseAppBundleId: String) {
-        self.accessGroup = "group.\(baseAppBundleId)"
+        self.service = "\(baseAppBundleId).database-key.v1"
     }
 
     private func query() -> [String: Any] {
         return [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "org.telegram.database-key.v1",
+            kSecAttrService as String: self.service,
             kSecAttrAccount as String: "database-key",
-            kSecAttrAccessGroup as String: self.accessGroup,
             kSecAttrSynchronizable as String: false
         ]
     }
