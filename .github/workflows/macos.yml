@@ -127,6 +127,20 @@ jobs:
         run: |
           python3 ../macos/configure.py
           xcrun swift ../macos/Icon.swift
+      - name: Work around Swift 6.3.3 optimizer crash in LoomCompileService
+        working-directory: native
+        shell: python3 {0}
+        run: |
+          from pathlib import Path
+          project = Path("Telegram.xcodeproj/project.pbxproj")
+          s = project.read_text()
+          a = s.index("20784FF067BED8F136152101 /* Release */ = {")
+          b = s.index("name = Release;", a)
+          block = s[a:b]
+          assert "LoomCompileService/Info.plist" in block
+          assert block.count('SWIFT_OPTIMIZATION_LEVEL = "-O";') == 1
+          block = block.replace('SWIFT_OPTIMIZATION_LEVEL = "-O";', 'SWIFT_OPTIMIZATION_LEVEL = "-Onone";')
+          project.write_text(s[:a] + block + s[b:])
       - name: Build native macOS app
         working-directory: native
         run: |
