@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [test/ios-13.5.2]
-    paths: ['.github/workflows/build.yml', 'sideloadFixerLol.dylib']
+    paths: ['.github/workflows/build.yml', 'sideloadFixerLol.dylib', 'submodules/TelegramCore/Sources/Authorization.swift', 'submodules/AuthorizationUI/Sources/AuthorizationSequenceController.swift']
 permissions:
   contents: read
 jobs:

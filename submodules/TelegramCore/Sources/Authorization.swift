@@ -115,23 +115,19 @@ func sendFirebaseAuthorizationCode(network: Network, phoneNumber: String, apiId:
 public func sendAuthorizationCode(accountManager: AccountManager<TelegramAccountManagerTypes>, account: UnauthorizedAccount, phoneNumber: String, apiId: Int32, apiHash: String, pushNotificationConfiguration: AuthorizationCodePushNotificationConfiguration?, firebaseSecretStream: Signal<[String: String], NoError>, syncContacts: Bool, disableAuthTokens: Bool = false, forcedPasswordSetupNotice: @escaping (Int32) -> (NoticeEntryKey, CodableEntry)?) -> Signal<SendAuthorizationCodeResult, AuthorizationCodeRequestError> {
     return Signal<Void, AuthorizationCodeRequestError>.single(())
     |> mapToSignal { _ -> Signal<SendAuthorizationCodeResult, AuthorizationCodeRequestError> in
-        let authTokens: [Data] = []
-
-        var flags: Int32 = 0
-        flags |= 1 << 5 //allowMissedCall
-        flags |= 1 << 6 //tokens
-        
+        // A standalone Jpgram login has no shared logout tokens or push entitlement.
+        let isJpgram = !account.testingEnvironment && !account.id.usesTelegramProduction
+        var flags: Int32 = isJpgram ? 0 : ((1 << 5) | (1 << 6))
         var token: String?
         var appSandbox: Api.Bool?
-        if let pushNotificationConfiguration = pushNotificationConfiguration {
+        if !isJpgram, let configuration = pushNotificationConfiguration {
             flags |= 1 << 7
             flags |= 1 << 8
-            token = pushNotificationConfiguration.token
-            appSandbox = pushNotificationConfiguration.isSandbox ? .boolTrue : .boolFalse
+            token = configuration.token
+            appSandbox = configuration.isSandbox ? .boolTrue : .boolFalse
         }
-        
-        let sendCode = Api.functions.auth.sendCode(phoneNumber: phoneNumber, apiId: apiId, apiHash: apiHash, settings: .codeSettings(.init(flags: flags, logoutTokens: authTokens.map { Buffer(data: $0) }, token: token, appSandbox: appSandbox)))
-        
+        let sendCode = Api.functions.auth.sendCode(phoneNumber: phoneNumber, apiId: apiId, apiHash: apiHash, settings: .codeSettings(.init(flags: flags, logoutTokens: isJpgram ? nil : [], token: token, appSandbox: appSandbox)))
+
         enum SendCodeResult {
             case password(hint: String?)
             case sentCode(Api.auth.SentCode)
