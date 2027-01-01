@@ -142,19 +142,25 @@ jobs:
           block = block.replace('SWIFT_OPTIMIZATION_LEVEL = "-O";', 'SWIFT_OPTIMIZATION_LEVEL = "-Onone";')
           project.write_text(s[:a] + block + s[b:])
           # Give the Swift 6.3 type checker one Value expression at a time.
-          source = Path("packages/GroupCallScreenUI/Sources/GroupCallScreenUI/GroupCallSettingsLoomLibrary.swift")
-          code = source.read_text()
-          a = code.index("        return .record([", code.index("public static func record(state:"))
-          b = code.index("        ])", a)
-          entries = code[a:b].splitlines()[1:]
-          assert len(entries) == 20
-          lines = ["        var fields: [String: Value] = [:]"]
-          for entry in entries:
-              key, value = entry.strip().split(": ", 1)
-              assert key.startswith('"') and value.endswith(",")
-              lines.append(f"        fields[{key}] = {value[:-1]}")
-          lines.append("        return .record(fields)")
-          source.write_text(code[:a] + "\n".join(lines) + code[b + len("        ])"):])
+          import re
+          def split_record(source, line, count):
+              code = source.read_text()
+              a = len("".join(code.splitlines(True)[:line - 1]))
+              assert code.startswith("        return .record([\n", a)
+              b = code.index("\n        ])", a)
+              entries = re.split(r'\n(?=            "\w+": )', code[code.index("\n", a)+1:b])
+              assert len(entries) == count
+              lines = ["        var jpFields: [String: Value] = [:]"]
+              for entry in entries:
+                  key, value = entry.strip().split(": ", 1)
+                  assert key.startswith('"') and value.endswith(",")
+                  lines.append(f"        jpFields[{key}] = {value[:-1]}")
+              lines.append("        return .record(jpFields)")
+              source.write_text(code[:a] + "\n".join(lines) + code[b + len("\n        ])"):])
+          split_record(Path("packages/GroupCallScreenUI/Sources/GroupCallScreenUI/GroupCallSettingsLoomLibrary.swift"), 62, 20)
+          settings = Path("packages/SettingsUI/Sources/SettingsUI")
+          split_record(settings / "EditAccountInfoLoomLibrary.swift", 223, 17)
+          split_record(settings / "PrivacySecurityLoomLibrary.swift", 323, 20)
       - name: Build native macOS app
         working-directory: native
         run: |
