@@ -390,7 +390,7 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
             let logInNumber = cleanPhoneNumber(self.controllerNode.currentNumber, removePlus: true)
             var existing: (String, AccountRecordId)?
             for (number, id, isTestingEnvironment) in self.otherAccountPhoneNumbers.1 {
-                if isTestingEnvironment == self.isTestingEnvironment && cleanPhoneNumber(number, removePlus: true) == logInNumber {
+                if id.usesTelegramProduction == (self.account?.id.usesTelegramProduction ?? false) && isTestingEnvironment == self.isTestingEnvironment && cleanPhoneNumber(number, removePlus: true) == logInNumber {
                     existing = (number, id)
                 }
             }

@@ -329,6 +329,12 @@ struct AccountPostboxOpenInputs {
 /// owner deletes: Postbox's guide). `defaultIndexRules`: tests pass the default the switch flips to.
 func accountPostboxOpening(accountManager: AccountManager<TelegramAccountManagerTypes>, path: String, encryptionParameters: ValueBoxEncryptionParameters, supplementary: Bool, defaultIndexRules: PostboxIndexRules = provedHistoryIndexDefaultRules) -> Signal<(AccountPostboxOpenInputs, Signal<PostboxResult, NoError>), NoError> {
     return accountManager.transaction { transaction -> AccountPostboxOpenInputs in
+        if let auth = transaction.getCurrentAuth() {
+            auth.id.loadServer(auth.attributes)
+        }
+        for record in transaction.getRecords() {
+            record.id.loadServer(record.attributes)
+        }
         var localizationSettings: LocalizationSettings?
         if !supplementary {
             localizationSettings = transaction.getSharedData(SharedDataKeys.localizationSettings)?.get(LocalizationSettings.self)

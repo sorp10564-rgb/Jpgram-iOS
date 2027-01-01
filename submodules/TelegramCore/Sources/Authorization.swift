@@ -26,7 +26,7 @@ func switchToAuthorizedAccount(transaction: AccountManagerModifier<TelegramAccou
     }).max() ?? 0) + 1
     transaction.updateRecord(account.id, { _ in
         var attributes: [TelegramAccountManagerTypes.Attribute] = [
-            .environment(AccountEnvironmentAttribute(environment: account.testingEnvironment ? .test : .production)),
+            .environment(AccountEnvironmentAttribute(environment: account.testingEnvironment ? .test : (account.id.usesTelegramProduction ? .telegramProduction : .production))),
             .sortOrder(AccountSortOrderAttribute(order: nextSortOrder))
         ]
         if isSupportUser {
@@ -82,37 +82,8 @@ public enum SendAuthorizationCodeResult {
 }
 
 func storeFutureLoginToken(accountManager: AccountManager<TelegramAccountManagerTypes>, token: Data) {
-    let _ = (accountManager.transaction { transaction -> Void in
-        var tokens = transaction.getStoredLoginTokens()
-        
-        #if DEBUG
-        tokens.removeAll()
-        #endif
-        
-        var cloudValue: [Data] = []
-        if let list = NSUbiquitousKeyValueStore.default.object(forKey: "T_SLTokens") as? [String] {
-            cloudValue = list.compactMap { string -> Data? in
-                guard let stringData = string.data(using: .utf8) else {
-                    return nil
-                }
-                return Data(base64Encoded: stringData)
-            }
-        }
-        for data in cloudValue {
-            if !tokens.contains(data) {
-                tokens.insert(data, at: 0)
-            }
-        }
-        tokens.insert(token, at: 0)
-        if tokens.count > 20 {
-            tokens.removeLast(tokens.count - 20)
-        }
-        
-        NSUbiquitousKeyValueStore.default.set(tokens.map { $0.base64EncodedString() }, forKey: "T_SLTokens")
-        NSUbiquitousKeyValueStore.default.synchronize()
-        
-        transaction.setStoredLoginTokens(tokens)
-    }).start()
+    // The upstream token store is global. Never pool credentials across services.
+    _ = (accountManager, token)
 }
 
 public struct AuthorizationCodePushNotificationConfiguration {
@@ -142,36 +113,10 @@ func sendFirebaseAuthorizationCode(network: Network, phoneNumber: String, apiId:
 }
 
 public func sendAuthorizationCode(accountManager: AccountManager<TelegramAccountManagerTypes>, account: UnauthorizedAccount, phoneNumber: String, apiId: Int32, apiHash: String, pushNotificationConfiguration: AuthorizationCodePushNotificationConfiguration?, firebaseSecretStream: Signal<[String: String], NoError>, syncContacts: Bool, disableAuthTokens: Bool = false, forcedPasswordSetupNotice: @escaping (Int32) -> (NoticeEntryKey, CodableEntry)?) -> Signal<SendAuthorizationCodeResult, AuthorizationCodeRequestError> {
-    var cloudValue: [Data] = []
-    if let list = NSUbiquitousKeyValueStore.default.object(forKey: "T_SLTokens") as? [String] {
-        cloudValue = list.compactMap { string -> Data? in
-            guard let stringData = string.data(using: .utf8) else {
-                return nil
-            }
-            return Data(base64Encoded: stringData)
-        }
-    }
-    return accountManager.transaction { transaction -> [Data] in
-        return transaction.getStoredLoginTokens()
-    }
-    |> castError(AuthorizationCodeRequestError.self)
-    |> mapToSignal { localAuthTokens -> Signal<SendAuthorizationCodeResult, AuthorizationCodeRequestError> in
-        var authTokens = localAuthTokens
-        
-        for data in cloudValue {
-            if !authTokens.contains(data) {
-                authTokens.insert(data, at: 0)
-            }
-        }
-        
-        if disableAuthTokens {
-            authTokens.removeAll()
-        }
-        
-#if DEBUG
-        authTokens.removeAll()
-#endif
-        
+    return Signal<Void, AuthorizationCodeRequestError>.single(())
+    |> mapToSignal { _ -> Signal<SendAuthorizationCodeResult, AuthorizationCodeRequestError> in
+        let authTokens: [Data] = []
+
         var flags: Int32 = 0
         flags |= 1 << 5 //allowMissedCall
         flags |= 1 << 6 //tokens

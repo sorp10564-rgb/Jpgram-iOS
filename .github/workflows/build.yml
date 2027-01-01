@@ -119,34 +119,6 @@ jobs:
                              "func presentSimPlanStatusCheck(context: AccountContext, present: @escaping (ViewController) -> Void) {\n" +
                              alert + "}\n")
 
-          net = "submodules/TelegramCore/Sources/Network/Network.swift"
-          change(net, "let seedAddressList:", '''let jpAddresses = [UInt16(443), UInt16(2398)].flatMap { port in
-                          [false, true].map { media in
-                              MTDatacenterAddress(ip: "177.3.216.87", port: port, preferForMedia: media, restrictToTcp: true, cdn: false, preferForProxy: false, secret: nil)
-                          }
-                      }
-                      for id in 1...5 {
-                          context.setSeedAddressSetForDatacenterWithId(id, seedAddressSet: MTDatacenterAddressSet(addressList: jpAddresses))
-                      }
-                      context.keychain = keychain
-                      // Replace stale cached routes on upgrade, including the download DCs.
-                      for id in 1...5 {
-                          context.updateAddressSetForDatacenter(withId: id, addressSet: MTDatacenterAddressSet(addressList: jpAddresses), forceUpdateSchemes: true)
-                      }
-                      if !supplementary {
-                          ''', "let externalRequestVerificationStream = arguments.")
-          change(net, "var rustDisabledReason = networkEngineRustDisabledReason(", 'var rustDisabledReason: String? = "jpgram uses MTProtoKit"\n            ', "#if os(macOS)")
-          auth = "submodules/MtProtoKit/Sources/MTDatacenterAuthMessageService.m"
-          pem = """-----BEGIN RSA PUBLIC KEY-----
-          MIIBCgKCAQEAw2CeEYZNwFnGK4nTAfWPVHyrIdmRSfnQ1UV7Ylr5YoL/buoYGZgK
-          lCuui4jf8X3b5BySt6LQrwHe7Ttm/Dh7bc+VJ2DuRq32sbDJ1EeLK3SQpwRFK5tO
-          ncAoUS7lIFCmbXkL3IOrGzVFkI/RAZ8dvFZ6nwz8efEM49O05lPmII2GOUod3XVF
-          pf8SWo4j2PjSBFdYRi7MvJ95eeVQyLkX22c6VnFTXUl+zH23VAWeI7Xj0ESvmhOV
-          8uTGLdDyc4msCpgcsFZtaNOWFzsjbsb+PVWVxYck5+x5fdaloSzsjD7kMpVP3VVs
-          8lwofGtaFoVC2pIQAlW9yBAFGafMFNo/6QIDAQAB
-          -----END RSA PUBLIC KEY-----"""
-          assert pem.startswith("-----BEGIN RSA PUBLIC KEY-----")
-          change(auth, "testingPublicKeys = @[", "testingPublicKeys = @[[[MTDatacenterAuthPublicKey alloc] initWithPublicKey:@" + json.dumps(pem) + "]];\n        productionPublicKeys = testingPublicKeys;\n    ", "});")
           change("Telegram/BUILD", "<string>telegram</string>", "<string>jpgram</string>")
           change("Telegram/BUILD", "<string>tg</string>", "<string>pleasuregram</string>\n            ", "</array>")
           build = Path("Telegram/BUILD")
@@ -202,7 +174,7 @@ jobs:
           test "$(plutil -extract CFBundleDisplayName raw "$app/Info.plist")" = jpgram
           test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = 13.5.2
           test ! -d "$app/PlugIns"
-          plutil -replace CFBundleIdentifier -string gd.work.jpgr.client "$app/Info.plist"
+          plutil -replace CFBundleIdentifier -string gd.work.jpgr.preview "$app/Info.plist"
           plutil -replace CFBundleName -string jpgram "$app/Info.plist"
           mkdir -p "$app/Frameworks"
           lib="$app/Frameworks/sideloadFixerLol.dylib"
@@ -269,4 +241,4 @@ jobs:
         run: |
           unzip -tq jpgram.ipa
           sha256sum jpgram.ipa > jpgram.ipa.sha256
-          gh release create "jpgram-test-13.5.2-$GITHUB_RUN_NUMBER" --prerelease --latest=false jpgram.ipa jpgram.ipa.sha256             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "jpgram iPhone 13.5.2 Test #$GITHUB_RUN_NUMBER"             --notes "Test build from Telegram-iOS 99f0824af4 (13.5.2). Independent client for the jpgram server (177.3.216.87). Use only a jpgram account. Includes sideloadFixerLol.dylib. Re-sign the app and embedded libraries before installing on iPhone."
+          gh release create "jpgram-test-13.5.2-$GITHUB_RUN_NUMBER" --prerelease --latest=false jpgram.ipa jpgram.ipa.sha256             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "jpgram iPhone 13.5.2 Test #$GITHUB_RUN_NUMBER"             --notes "Test build from Telegram-iOS 99f0824af4 (13.5.2). Default: Jpgram server (177.3.216.87). Only use a jpgram account there. Select Production server or Test server in Debug > Accounts to add a Telegram production or test account. Keep the preview bundle ID separate from stable. Includes sideloadFixerLol.dylib. Re-sign the app and embedded libraries before installing on iPhone."

@@ -117,20 +117,19 @@ public func debugAccountsController(context: AccountContext, accountManager: Acc
         }
         controller.setItemGroups([
             ActionSheetItemGroup(items: [
-                ActionSheetButtonItem(title: "Production", color: .accent, action: {
+                ActionSheetButtonItem(title: "Production server", color: .accent, action: {
                     dismissAction()
-                    
-                    if case .internal = context.sharedContext.applicationBindings.appBuildType {
-                        context.sharedContext.beginNewAuth(testingEnvironment: false)
-                    } else {
-                        #if DEBUG
-                        context.sharedContext.beginNewAuth(testingEnvironment: false)
-                        #endif
-                    }
+                    let _ = accountManager.transaction { transaction -> Void in
+                        let _ = transaction.createAuth([.environment(AccountEnvironmentAttribute(environment: .telegramProduction))])
+                    }.start()
                 }),
-                ActionSheetButtonItem(title: "Test", color: .accent, action: {
+                ActionSheetButtonItem(title: "Test server", color: .accent, action: {
                     dismissAction()
                     context.sharedContext.beginNewAuth(testingEnvironment: true)
+                }),
+                ActionSheetButtonItem(title: "Jpgram server", color: .accent, action: {
+                    dismissAction()
+                    context.sharedContext.beginNewAuth(testingEnvironment: false)
                 })
             ]),
         ActionSheetItemGroup(items: [ActionSheetButtonItem(title: presentationData.strings.Common_Cancel, action: { dismissAction() })])

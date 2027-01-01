@@ -746,7 +746,7 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
         |> take(1)
         |> mapToSignal { activeAccountsAndInfo -> Signal<ExportAuthTransferTokenResult, ExportAuthTransferTokenError> in
             let (_, activeAccounts, _) = activeAccountsAndInfo
-            let activeProductionUserIds = activeAccounts.map({ $0.1.account }).filter({ !$0.testingEnvironment }).map({ $0.peerId.id })
+            let activeProductionUserIds = activeAccounts.map({ $0.1.account }).filter({ !$0.testingEnvironment && $0.id.usesTelegramProduction == account.id.usesTelegramProduction }).map({ $0.peerId.id })
             let activeTestingUserIds = activeAccounts.map({ $0.1.account }).filter({ $0.testingEnvironment }).map({ $0.peerId.id })
             
             let allProductionUserIds = activeProductionUserIds
