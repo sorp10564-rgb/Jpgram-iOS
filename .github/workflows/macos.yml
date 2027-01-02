@@ -161,14 +161,38 @@ jobs:
           settings = Path("packages/SettingsUI/Sources/SettingsUI")
           split_record(settings / "EditAccountInfoLoomLibrary.swift", 223, 17)
           split_record(settings / "PrivacySecurityLoomLibrary.swift", 323, 20)
+      - name: Avoid Swift 6.3 CopyPropagation crash in ChatInputDocumentHost.row
+        working-directory: native
+        shell: python3 {0}
+        run: |
+          from pathlib import Path
+          path = Path("packages/ChatUI/Sources/ChatUI/ChatInputDocumentLoom.swift")
+          source = path.read_text()
+          signature = "    private func row(_ part: ChatInputDocumentPart, motion: ChatInputDocumentMotion?)"
+          assert source.count(signature) == 1, "ChatInputDocumentHost.row signature changed"
+          path.write_text(source.replace(signature, "    @_optimize(none)\n" + signature))
       - name: Build native macOS app
         working-directory: native
         run: |
+          set -o pipefail
+          log="$RUNNER_TEMP/jpgram-xcode.log"
           xcodebuild -workspace Telegram-Mac.xcworkspace -scheme Release -configuration Release \
             -skipPackagePluginValidation -derivedDataPath "$RUNNER_TEMP/Derived" \
             -destination 'generic/platform=macOS' 'ARCHS=arm64 x86_64' ONLY_ACTIVE_ARCH=NO \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO DEVELOPMENT_TEAM= \
-            'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) STABLE' build -quiet
+            'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) STABLE' build -quiet 2>&1 | tee "$log" || {
+            status=$?
+            python3 - "$log" <<'PY'
+          import re, sys
+          from collections import deque
+          pattern = re.compile(r"(: (fatal )?error:|^error:|Undefined symbols for architecture|^ld: |While running pass|No space left on device|Command .* failed)")
+          with open(sys.argv[1], errors="replace") as log:
+              lines = deque((line.strip()[:500] for line in log if pattern.search(line)), maxlen=15)
+          for line in lines:
+              print("::error::" + line.replace("%", "%25").replace("\r", "%0D"))
+          PY
+            exit "$status"
+          }
       - name: Verify and package jpgram
         run: |
           mkdir dist
